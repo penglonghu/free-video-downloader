@@ -3,6 +3,7 @@ import re
 import shutil
 import yt_dlp
 from typing import Optional
+from urllib.parse import urlparse
 
 
 def _find_ffmpeg_path() -> Optional[str]:
@@ -51,13 +52,41 @@ class VideoDownloader:
             return f"{hours}:{minutes:02d}:{secs:02d}"
         return f"{minutes}:{secs:02d}"
 
+    @staticmethod
+    def _build_common_headers(url: str) -> dict:
+        """按站点构建请求头，避免跨站误用 Origin/Referer"""
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/124.0.0.0 Safari/537.36"
+            ),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+        }
+        host = (urlparse(url).hostname or "").lower()
+        if not host:
+            return headers
+
+        # 仅对已知平台注入站点特定头，防止影响其它站点。
+        if "bilibili.com" in host or host.endswith("b23.tv"):
+            headers["Referer"] = "https://www.bilibili.com/"
+            headers["Origin"] = "https://www.bilibili.com"
+        elif "douyin.com" in host:
+            headers["Referer"] = "https://www.douyin.com/"
+        elif "youtube.com" in host or "youtu.be" in host:
+            headers["Referer"] = "https://www.youtube.com/"
+        return headers
+
     def parse_video(self, url: str) -> dict:
         """解析视频信息，不下载文件"""
+        headers = self._build_common_headers(url)
         ydl_opts = {
             "quiet": True,
             "no_warnings": True,
             "extract_flat": False,
             "noplaylist": True,
+            "http_headers": headers,
         }
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -159,6 +188,7 @@ class VideoDownloader:
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
+            "http_headers": self._build_common_headers(url),
         }
 
         if self.has_ffmpeg:
@@ -202,6 +232,7 @@ class VideoDownloader:
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
+            "http_headers": self._build_common_headers(url),
         }
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
